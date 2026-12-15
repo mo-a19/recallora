@@ -27,59 +27,146 @@ function statusPill(s){const m={confirmed:'',booked:'amber',arrived:'',completed
   return '<span class="pill '+(m[s]||'grey')+'">'+esc(s)+'</span>';}
 function logoImg(h){return '<img class="logo" style="height:'+(h||42)+'px" src="assets/recallora-logo.png" alt="Recallora">';}
 
-/* ---------- LANDING ---------- */
+/* ---------- LANDING (redesigned) ---------- */
+let lbk={step:0,serviceId:'s1',doctorId:'d1',date:isoDay(1),time:null,code:null};
+try{const th=localStorage.getItem('recallora-theme');if(th)document.documentElement.dataset.theme=th;}catch(e){}
+function fmt12(t){if(!t)return'';let[h,m]=t.split(':').map(Number);const ap=h>=12?'PM':'AM';h=h%12||12;return h+':'+String(m).padStart(2,'0')+' '+ap;}
+function createBooking(o){const svc=S.services.find(s=>s.id===o.serviceId);const doc=S.doctors.find(d=>d.id===o.doctorId);
+  let pat=S.patients.find(p=>p.phone===o.phone);
+  if(!pat){pat={id:uid('p'),name:o.name,phone:o.phone,email:o.email||'',tags:[],notes:'',ltv:0,noShows:0,recallDue:isoDay(180),lastVisit:today()};S.patients.unshift(pat);}
+  const code='RC-'+Math.random().toString(36).slice(2,6).toUpperCase();
+  S.appointments.unshift({id:uid('a'),code,patientId:pat.id,patientName:pat.name,phone:pat.phone,serviceId:svc.id,serviceName:svc.name,doctorId:doc.id,doctorName:doc.name,date:o.date,time:o.time,status:'confirmed',price:svc.price,deposit:svc.deposit,source:'Online'});
+  S.payments.unshift({id:uid('pay'),code,patientName:pat.name,amount:svc.deposit,type:'Deposit',method:'Card (simulated)',date:today(),status:'Paid'});
+  S.messageLog.unshift({id:uid('m'),to:pat.name,channel:'WhatsApp',kind:'Confirmation',text:'Booking '+code+' confirmed (simulated)',date:today(),status:'Delivered (simulated)'});
+  S.notifications.unshift({id:uid('n'),text:'New online booking '+code+' — '+svc.name+' '+fmtDate(o.date)+' '+o.time,date:today(),read:false});
+  S.activity.unshift({text:'Online booking confirmed — '+svc.name,when:'Just now'});
+  save();return code;}
+function lpBookingCard(){const svc=S.services.find(s=>s.id===lbk.serviceId)||S.services[0];const doc=S.doctors.find(d=>d.id===lbk.doctorId)||S.doctors[0];
+  const prog='<div class="lp-prog">'+[0,1,2].map(i=>'<i class="'+(i<=Math.min(lbk.step,2)?'on':'')+'"></i>').join('')+'</div>';
+  let body='';
+  if(lbk.step===0){body='<h3>What do you need?</h3><p class="lp-mut lp-sm">'+fmtDate(lbk.date)+' · '+esc(S.clinic.name)+' (demo)</p>'+
+    S.services.slice(0,3).map(s=>'<button class="lp-opt '+(s.id===svc.id?'sel':'')+'" data-action="lp-service" data-id="'+s.id+'"><span><b>'+esc(s.name)+'</b><small>'+s.duration+' min · '+money(s.deposit)+' deposit</small></span><span class="lp-price">'+money(s.price)+'</span></button>').join('')+
+    '<div class="lp-row"><button class="lp-btn" data-action="lp-next">Choose a time</button></div>';}
+  else if(lbk.step===1){body='<h3>Pick a doctor and time</h3><p class="lp-mut lp-sm">'+esc(svc.name)+' · open slots '+fmtDate(lbk.date)+'</p>'+
+    '<div class="lp-docs">'+S.doctors.slice(0,4).map(d=>'<button class="lp-doc '+(d.id===doc.id?'sel':'')+'" data-action="lp-doctor" data-id="'+d.id+'">'+esc(d.name)+'</button>').join('')+'</div>'+
+    '<div class="lp-slots">'+slotsFor(doc.id,lbk.date).map(s=>'<button class="lp-slot '+(s.taken?'x':lbk.time===s.t?'sel':'')+'" '+(s.taken?'disabled':'')+' data-action="lp-time" data-t="'+s.t+'">'+fmt12(s.t)+'</button>').join('')+'</div>'+
+    '<div class="lp-row"><button class="lp-btn gh" data-action="lp-back">Back</button><button class="lp-btn" data-action="lp-next" '+(lbk.time?'':'disabled')+'>Continue</button></div>';}
+  else if(lbk.step===2){body='<h3>Confirm with a '+money(svc.deposit)+' deposit</h3><p class="lp-mut lp-sm">'+esc(svc.name)+' · '+fmtDate(lbk.date)+' '+fmt12(lbk.time)+' · '+esc(doc.name)+'. The deposit comes off your bill.</p>'+
+    '<form data-form="lp-book"><div class="lp-field"><label>Your name</label><input name="name" required placeholder="Full name" autocomplete="name"></div>'+
+    '<div class="lp-field"><label>Phone (WhatsApp)</label><input name="phone" required placeholder="555-0100" autocomplete="tel"></div>'+
+    '<div class="lp-opt sel"><span><b>Card ending 4242</b><small>Simulated. No real charge.</small></span><span class="lp-price">'+money(svc.deposit)+'</span></div>'+
+    '<div class="lp-row"><button type="button" class="lp-btn gh" data-action="lp-back">Back</button><button class="lp-btn am">Pay deposit and confirm</button></div>'+
+    '<p class="lp-note">Free reschedule up to '+S.bookingRules.cancelHours+' hours before.</p></form>';}
+  else{body='<div class="lp-ok"><svg viewBox="0 0 80 80" fill="none"><circle cx="40" cy="40" r="36" stroke="var(--lp-teal)" stroke-width="4"/><path class="lp-check" d="M24 41l11 11 21-23" stroke="var(--lp-teal)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>'+
+    '<h3>You are booked</h3><div class="lp-code">'+esc(lbk.code)+'</div><p class="lp-mut lp-sm">'+esc(svc.name)+' · '+fmtDate(lbk.date)+' '+fmt12(lbk.time)+' · '+esc(doc.name)+'. A WhatsApp confirmation is on its way (simulated).</p>'+
+    '<div class="lp-row"><button class="lp-btn gh" data-action="lp-again">Book another</button><button class="lp-btn" data-action="demo" data-role="Owner">Open dashboard</button></div></div>';}
+  return '<div class="lp-bk" aria-live="polite">'+prog+body+'</div>';}
+function lpDashPreview(){const k=kpis();const docs=S.doctors.slice(0,3);const RH=56;
+  const cols=docs.map(d=>{const list=S.appointments.filter(a=>a.doctorId===d.id&&a.date===today()&&a.status!=='cancelled').sort((a,b)=>a.time.localeCompare(b.time));
+    const blocks=list.map(a=>{const[h,m]=a.time.split(':').map(Number);const top=Math.max(0,(h+m/60-9)*RH);const svc=S.services.find(s=>s.id===a.serviceId);const dur=svc?svc.duration:45;
+      const cls=a.status==='completed'?'done':a.status==='in-chair'||a.status==='arrived'?'chair':a.status==='no-show'?'noshow':'';
+      return '<button class="lp-ap '+cls+'" style="top:'+top+'px;height:'+Math.max(34,dur/60*RH-3)+'px" data-action="lp-appt" data-id="'+a.id+'"><b>'+esc(a.patientName)+'</b>'+esc(a.serviceName)+' · '+fmt12(a.time)+'</button>';}).join('');
+    const open=S.waitlist.find(w=>w.status==='Waiting');
+    const openBlock=open?'<button class="lp-ap open" style="top:'+(4.5*RH)+'px;height:'+(RH-3)+'px" data-action="lp-offer"><b>Open · '+esc(open.name)+' is waiting</b>Tap to offer this slot</button>':'';
+    return '<div class="lp-dc"><h4>'+esc(d.name)+'</h4>'+blocks+openBlock+'</div>';}).join('');
+  let hrs='';for(let h=9;h<18;h++)hrs+='<div>'+(h>12?h-12:h)+(h<12?' AM':' PM')+'</div>';
+  const nowH=new Date().getHours()+new Date().getMinutes()/60;const nowTop=(Math.min(Math.max(nowH,9),17.5)-9)*RH;
+  const due=S.patients.filter(p=>p.recallDue<=today()).length;const waiting=S.waitlist.filter(w=>w.status==='Waiting').length;
+  const bad=S.reviews.find(r=>r.stars<=2&&!r.reply);
+  return '<div class="lp-dash"><aside class="lp-side"><div class="lp-side-logo">'+logoImg(30)+'</div><h4>Today</h4>'+
+    '<button class="on" data-action="demo" data-role="Owner">Dashboard</button><button data-action="lp-goto" data-page="calendar">Calendar</button><button data-action="lp-goto" data-page="patients">Patients</button>'+
+    '<h4>Grow</h4><button data-action="lp-goto" data-page="reminders">Reminders &amp; recall</button><button data-action="lp-goto" data-page="reviews">Reviews</button><button data-action="lp-goto" data-page="analytics">Analytics</button>'+
+    '<h4>Manage</h4><button data-action="lp-goto" data-page="payments">Payments</button><button data-action="lp-goto" data-page="setup">Services &amp; doctors</button><button data-action="lp-goto" data-page="settings">Settings</button></aside>'+
+    '<div class="lp-dm"><header><div><h3 class="lp-dm-title">Good morning</h3><p class="lp-mut lp-sm">'+fmtDate(today())+' · '+k.today+' visits today · '+esc(S.clinic.name)+' (demo data)</p></div>'+
+    '<button class="lp-btn sm am" data-action="demo" data-role="Owner">+ Book patient</button></header>'+
+    '<div class="lp-todo">'+
+    '<div class="lp-td"><b>'+waiting+' people are waiting for a slot</b><button class="lp-btn sm" data-action="lp-offer">Offer the open slot</button></div>'+
+    '<div class="lp-td g"><b>'+due+' patients are overdue for a check-up</b><button class="lp-btn sm gh" data-action="lp-recall">Send recall</button></div>'+
+    '<div class="lp-td r"><b>'+(bad?'1 low-star review needs a reply':'Reviews are up to date')+'</b><button class="lp-btn sm gh" data-action="lp-goto" data-page="reviews">Draft a reply</button></div></div>'+
+    '<div class="lp-kp"><div><b data-n="'+k.today+'">0</b><small>Visits today</small></div><div><b data-n="'+k.util+'" data-s="%">0</b><small>Chairs filled</small></div>'+
+    '<div><b data-n="'+k.noshow+'" data-s="%">0</b><small>No-show rate</small></div><div><b data-n="'+k.rev+'" data-s="$">0</b><small>Collected (demo)</small></div></div>'+
+    '<div class="lp-tl"><div style="height:30px"></div><div class="lp-tg"><div class="lp-hrs">'+hrs+'</div>'+cols+'<div class="lp-now" style="top:'+nowTop+'px"></div></div></div>'+
+    '</div></div>';}
 function landingHTML(){const k=kpis();
-  return `<header class="nav"><div class="wrap nav-in">${logoImg(42)}
-  <nav class="nav-links"><a href="#how">How it works</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
-  <span class="spacer"></span><button class="btn ghost small" data-action="go-auth">Log in</button>
-  <button class="btn small" data-action="go-booking">Try live demo</button></div></header>
-  <section class="hero"><div class="wrap hero-grid">
-    <div><span class="pill">● AI clinic booking &amp; patient recall</span>
-    <h1 style="margin-top:18px">Fill every chair.<br><span class="accent">Cut every no-show.</span></h1>
-    <p class="hero-sub">Patients book online in under a minute, pay a small deposit, and get WhatsApp reminders. Cancellations refill from your waitlist, and old patients are recalled automatically when they are due.</p>
-    <div class="hero-cta"><button class="btn" data-action="go-booking">Book a demo appointment →</button>
-    <button class="btn ghost" data-action="demo" data-role="Owner">Open clinic dashboard</button></div>
-    <div class="trust"><div class="avatars"><span style="background:#0a7c74">SM</span><span style="background:#e59a2f">JC</span><span style="background:#2b7fb8">PN</span><span style="background:#7a5fb0">OH</span></div>
-    <span>★★★★★ 4.9 from clinic teams · Demo data, simulated payments</span></div></div>
-    <div style="position:relative;padding-top:16px">
-      <div class="float-card fc1"><span class="dot"></span>Appointment confirmed · RC-1042</div>
-      <div class="float-card fc2"><span class="dot amber"></span>No-show prevented · deposit paid</div>
-      <div class="float-card fc3"><span class="dot teal"></span>Recall sent · 11 patients due</div>
-      <div class="booking-card"><div class="rowflex"><strong>${esc(S.clinic.name)}</strong><span class="pill amber">Demo clinic</span><span class="spacer"></span><span class="pill">★ 4.9</span></div>
-      <p class="muted small">Dental Cleaning · Dr. Sara Malik · ${fmtDate(isoDay(1))}</p>
-      <div class="slot-grid">${slotsFor('d1',isoDay(1)).slice(0,8).map((s,i)=>`<button class="slot ${s.taken?'taken':i===2?'sel':''}" ${s.taken?'disabled':''} data-action="hero-slot">${s.t}</button>`).join('')}</div>
-      <button class="btn" style="width:100%;justify-content:center;margin-top:16px" data-action="go-booking">Continue booking</button>
-      <p class="muted small" style="text-align:center;margin:10px 0 0">$25 deposit confirms your slot · free reschedule up to 24h before</p></div>
-    </div></div></section>
-  <div class="marquee"><div class="marquee-in">${('<span>Dental clinics</span><span>Skin &amp; aesthetics</span><span>Physio</span><span>Salons &amp; wellness</span><span>Multi-branch groups</span>').repeat(2)}</div></div>
-  <section class="section"><div class="wrap"><div class="stat-band">
-    ${[['70%','fewer no-shows with deposits + reminders'],['<1 min','for a patient to book online'],['24/7','booking, even when front desk is closed'],['$99','starting price per month']].map(x=>`<div class="card reveal"><div class="big">${x[0]}</div><p class="muted">${x[1]}</p></div>`).join('')}
+  return `<div class="lp">
+  <header class="lp-nav"><div class="lp-w lp-nav-in"><a class="lp-logo" href="#" data-action="lp-top" aria-label="Recallora home">${logoImg(40)}</a>
+  <nav aria-label="Main"><a href="#how">How it works</a><a href="#product">Dashboard</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
+  <button class="lp-btn gh sm" data-action="lp-theme" aria-label="Toggle dark mode">◐</button>
+  <button class="lp-btn gh sm" data-action="go-auth">Log in</button>
+  <button class="lp-btn sm" data-action="lp-scroll" data-to="book">Try the demo</button></div></header>
+  <main>
+  <section class="lp-hero"><canvas id="lp-gl" aria-hidden="true"></canvas><div class="lp-w lp-hg">
+    <div><h1>Fill every chair. Cut every no-show.</h1>
+    <p class="lp-lead">Patients book in under a minute and confirm with a small deposit. Reminders go out on WhatsApp, empty slots refill from your waitlist, and overdue patients get recalled for you.</p>
+    <div class="lp-cta"><button class="lp-btn am" data-action="lp-scroll" data-to="book">Book a demo visit</button>
+    <button class="lp-btn gh" data-action="lp-scroll" data-to="product">See the clinic dashboard</button></div>
+    <div class="lp-proof"><span><b>63%</b> fewer no-shows with deposits</span><span><b>24/7</b> online booking</span><span>No card to start</span></div></div>
+    <div id="book" class="lp-book-wrap"><div class="lp-chip c1"><i></i>Slot refilled from waitlist</div>
+    <div class="lp-chip c2"><i class="am"></i>Reminder sent · patient replied C</div>
+    ${lpBookingCard()}</div>
+  </div></section>
+  <section class="lp-sec lp-stats-sec"><div class="lp-w"><div class="lp-stats">
+    <div><b data-n="63" data-s="%">0</b><span> fewer no-shows with deposit and reminders</span></div>
+    <div><b data-n="45" data-s="s">0</b><span> for a patient to book online</span></div>
+    <div><b data-n="${k.recall}">0</b><span> overdue patients recalled in one click</span></div>
+    <div><b data-n="99" data-s="$">0</b><span> per month to start</span></div>
   </div></div></section>
-  <section class="section alt" id="how"><div class="wrap"><p class="eyebrow">How it works</p><h2>From empty slot to filled chair, automatically</h2>
-  <div class="grid3" style="margin-top:26px">${[['1 · Patient books','Service, doctor and a real open slot. A small deposit confirms it — no phone tag.'],['2 · Reminders go out','WhatsApp, SMS and email at 7 days, 2 days and 2 hours. Patients confirm or reschedule in one tap.'],['3 · Gaps refill themselves','A cancellation is offered to your waitlist instantly, and due patients get recall messages until they rebook.']].map(x=>`<div class="card reveal"><h3>${x[0]}</h3><p class="muted">${x[1]}</p></div>`).join('')}</div></div></section>
-  <section class="section" id="features"><div class="wrap"><p class="eyebrow">Features</p><h2>Everything the front desk wishes it had</h2>
-  <div class="bento" style="margin-top:26px">${[['📅','Live calendar','Day and week views with doctor columns, statuses and waitlist.'],['💬','WhatsApp reminders','Templates with patient, service and time filled in automatically.'],['🔁','Patient recall','Due lists and campaigns that bring old patients back.'],['💳','Deposits & refunds','No-show protection with deposits, invoices and daily collections.'],['⭐','Reviews','Ask happy patients for reviews, catch unhappy ones early.'],['📞','Callora bundle','Add the AI voice receptionist and calls book straight into Recallora.']].map(x=>`<div class="card reveal"><div class="icon">${x[0]}</div><h3>${x[1]}</h3><p class="muted">${x[2]}</p></div>`).join('')}</div></div></section>
-  <section class="section alt"><div class="wrap"><p class="eyebrow">Why switch</p><h2>The old way vs the Recallora way</h2>
-  <div class="compare" style="margin-top:26px">
-    <div class="card"><h3>❌ Phone tag &amp; paper diary</h3><ul><li>Missed calls become lost patients</li><li>No-shows leave chairs empty</li><li>Cancellations are never refilled</li><li>Old patients are forgotten</li></ul></div>
-    <div class="card" style="border:2px solid var(--teal)"><h3>✅ Recallora</h3><ul><li>24/7 online booking with deposits</li><li>Reminders cut no-shows hard</li><li>Waitlist refills freed slots</li><li>Recall campaigns run themselves</li></ul></div>
-  </div></div></section>
-  <section class="section" id="pricing"><div class="wrap"><p class="eyebrow">Pricing</p><h2>Simple plans that pay for themselves</h2>
-  <div class="grid3" style="margin-top:26px">${[['Starter',99,'1 branch, online booking, reminders, waitlist'],['Growth',199,'Everything in Starter + recall campaigns, reviews, analytics'],['Multi-branch',299,'Everything in Growth + multi-branch, Callora bundle, priority support']].map((p,i)=>`
-    <div class="card price-card ${i===1?'pop':''} reveal">${i===1?'<span class="pill amber">Most popular</span>':''}<h3 style="margin-top:8px">${p[0]}</h3>
-    <div class="price num">$${p[1]}<span>/month</span></div><p class="muted">${p[2]}</p>
-    <button class="btn ${i===1?'':'ghost'}" data-action="go-auth" data-mode="signup">Start with ${p[0]}</button></div>`).join('')}</div>
-  <p class="muted small">Demo only — plan billing is simulated in this build. Production uses Stripe.</p></div></section>
-  <section class="section alt faq" id="faq"><div class="wrap"><p class="eyebrow">FAQ</p><h2>Questions, answered</h2><div style="margin-top:22px">
-  ${[['Does Recallora replace our clinic software?','No. Recallora runs booking, reminders, waitlist, recall and reviews. Keep your clinical records system alongside it.'],['How do deposits stop no-shows?','Patients pay a small deposit to confirm. It comes off their bill when they show up, so empty chairs drop sharply.'],['What is simulated in this demo?','Payments, WhatsApp/SMS/email sending and integrations are simulated and labelled. The booking, calendar, waitlist, recall and dashboard logic is fully working.'],['Can the AI answer our phone too?','Yes — bundle Callora, the AI voice receptionist, and phone bookings land in the same Recallora calendar.']].map(x=>`<details><summary>${x[0]}</summary><p>${x[1]}</p></details>`).join('')}
-  </div></div></section>
-  <section class="section"><div class="wrap"><div class="cta reveal"><h2>Your next patient is already due.</h2>
-  <p style="opacity:.85">Try the live demo booking, then open the clinic dashboard.</p>
-  <div class="rowflex" style="justify-content:center;margin-top:20px"><button class="btn amber" data-action="go-booking">Try live demo</button>
-  <button class="btn ghost" data-action="demo" data-role="Owner">Clinic dashboard</button></div></div></div></section>
-  <footer class="footer"><div class="wrap rowflex">${logoImg(34)}<span>Fill every chair. Cut every no-show.</span><span class="spacer"></span>
-  <span>Demo build · fictional BrightSmile data · simulated payments &amp; messages</span></div></footer>
+  <section class="lp-sec alt" id="how"><div class="lp-w"><div class="lp-sh"><h2>A cancelled slot refills itself</h2><p>Three things happen without your front desk lifting a finger.</p></div>
+  <div class="lp-steps">${[['Patient books and pays a deposit','They pick a service, a doctor and a real open slot. The deposit comes off their bill.'],['Reminders ask for a reply','WhatsApp and SMS at 7 days, 2 days and 2 hours. One tap confirms or reschedules.'],['Gaps and old patients come back','Freed slots go to the waitlist. Patients who are due get recall messages until they rebook.']].map((x,i)=>`<div class="lp-st"><span>${i+1}</span><h3>${x[0]}</h3><p>${x[1]}</p></div>`).join('')}</div></div></section>
+  <section class="lp-sec" id="product"><div class="lp-w"><div class="lp-sh"><h2>Your day at a glance, with the next step ready</h2><p>The dashboard opens on what needs you now, then the schedule on a real time grid. Tap a dashed slot to fill it — this preview uses live demo data.</p></div>
+  ${lpDashPreview()}</div></section>
+  <section class="lp-sec alt" id="pricing"><div class="lp-w"><div class="lp-sh"><h2>Two saved no-shows pay for a month</h2><p>Start free. Upgrade when the calendar fills. Demo billing is simulated.</p></div>
+  <div class="lp-pr">${[['Starter',99,['Online booking page','1 branch, up to 3 doctors','WhatsApp and SMS reminders','Deposits and patient list']],['Growth',199,['Everything in Starter','Unlimited doctors','Recall campaigns','Waitlist auto-fill','Analytics and AI assistant']],['Multi-branch',299,['Everything in Growth','Unlimited branches','Team roles and permissions','Priority support']]].map((p,i)=>`
+    <div class="lp-pc ${i===1?'hot':''}">${i===1?'<span class="lp-hot-tag">Most clinics pick this</span>':''}<h3>${p[0]}</h3><div class="lp-big">$${p[1]}<small> /month</small></div>
+    <ul>${p[2].map(x=>`<li>${x}</li>`).join('')}</ul>
+    <button class="lp-btn ${i===1?'am':'gh'}" data-action="go-auth" data-mode="signup">Choose ${p[0]}</button></div>`).join('')}</div></div></section>
+  <section class="lp-sec" id="faq"><div class="lp-w lp-faq"><div class="lp-sh"><h2>Questions clinics ask first</h2></div>
+  ${[['Does Recallora replace our clinic software?','No. It handles booking, reminders, waitlist, recall and reviews. Keep your clinical records system next to it.'],['How do deposits stop no-shows?','Patients pay a small deposit to confirm. It comes off their bill when they arrive, so skipping the visit costs them.'],['What is simulated in this demo?','Payments, messages and integrations are simulated and labelled. The booking, calendar and dashboard logic works, and your demo bookings are saved in this browser.'],['Can the AI answer our phone too?','Yes. Add the Callora voice receptionist and phone bookings land in the same calendar.']].map(x=>`<details><summary>${x[0]}</summary><p>${x[1]}</p></details>`).join('')}
+  </div></section>
+  <section class="lp-sec lp-end-sec"><div class="lp-w"><div class="lp-end"><h2>Your next patient is already due.</h2><p>Try the booking card, then open the dashboard.</p>
+  <button class="lp-btn am" data-action="lp-scroll" data-to="book">Book a demo visit</button></div></div></section>
+  </main>
+  <footer class="lp-footer"><div class="lp-w lp-rowflex">${logoImg(30)}<span>Recallora · Demo build with fictional BrightSmile data and simulated payments and messages.</span></div></footer>
+  </div>
   ${chatHTML()}`;}
+function initLanding(){const rm=matchMedia('(prefers-reduced-motion:reduce)').matches;const G=window.gsap;
+  const count=el=>{const n=+el.dataset.n,s=el.dataset.s||'';const f=v=>(s==='$'?'$':'')+Math.round(v).toLocaleString()+(s==='%'?'%':s==='s'?' sec':'');
+    if(!G||rm){el.textContent=f(n);return;}const o={v:0};G.to(o,{v:n,duration:1.4,ease:'power2.out',onUpdate:()=>el.textContent=f(o.v)});};
+  const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){count(e.target);io.unobserve(e.target);}}),{threshold:.4});
+  $$('.lp [data-n]').forEach(el=>io.observe(el));
+  if(G&&window.ScrollTrigger&&!rm){G.registerPlugin(ScrollTrigger);
+    G.from('.lp-hero h1',{y:40,opacity:0,duration:.9,ease:'power3.out'});
+    G.from('.lp-lead,.lp-cta,.lp-proof',{y:20,opacity:0,stagger:.12,delay:.25,duration:.7});
+    G.from('.lp-bk',{y:50,opacity:0,duration:.9,delay:.2,ease:'power3.out'});
+    G.from('.lp-chip',{scale:.6,opacity:0,delay:1,stagger:.25,ease:'back.out(2)'});
+    G.to('.lp-chip',{y:-7,repeat:-1,yoyo:true,duration:2.2,ease:'sine.inOut',stagger:.6});
+    G.from('.lp-st',{y:30,opacity:0,stagger:.18,duration:.7,scrollTrigger:{trigger:'.lp-steps',start:'top 80%'}});
+    G.from('.lp-tl .lp-ap',{opacity:0,scale:.9,stagger:.04,duration:.4,scrollTrigger:{trigger:'.lp-tl',start:'top 80%'}});
+    G.from('.lp-pc',{y:40,opacity:0,stagger:.12,duration:.7,scrollTrigger:{trigger:'.lp-pr',start:'top 82%'}});}
+  const cv=$('#lp-gl');if(!cv||!window.THREE||rm)return;const T=window.THREE;
+  try{const r=new T.WebGLRenderer({canvas:cv,alpha:true,antialias:true});r.setPixelRatio(Math.min(devicePixelRatio,2));
+  const sc=new T.Scene(),cam=new T.PerspectiveCamera(45,1,.1,100);cam.position.z=9;
+  sc.add(new T.AmbientLight(0xffffff,.8));const L=new T.PointLight(0xffd9a0,1.4,40);L.position.set(5,4,6);sc.add(L);
+  const g=new T.Group();sc.add(g);
+  const m1=new T.MeshStandardMaterial({color:0x0a9a86,roughness:.35,metalness:.2}),m2=new T.MeshStandardMaterial({color:0xf0a73a,roughness:.4});
+  const ring=new T.Mesh(new T.TorusGeometry(2.6,.09,24,160,Math.PI*1.75),m1);g.add(ring);
+  const cone=new T.Mesh(new T.ConeGeometry(.28,.6,20),m2);g.add(cone);
+  [[1.5,.5],[.5,1.5]].forEach(s=>g.add(new T.Mesh(new T.BoxGeometry(s[0],s[1],.5),m1)));
+  const N=260,p=new Float32Array(N*3);for(let i=0;i<N;i++)p.set([(Math.random()-.5)*16,(Math.random()-.5)*10,(Math.random()-.5)*8],i*3);
+  const pg=new T.BufferGeometry();pg.setAttribute('position',new T.BufferAttribute(p,3));
+  const pts=new T.Points(pg,new T.PointsMaterial({color:0xf0a73a,size:.05,transparent:true,opacity:.7}));sc.add(pts);
+  let mx=0,my=0,on=true;const pm=e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5;};
+  addEventListener('pointermove',pm);
+  const rs=()=>{if(!cv.isConnected)return;const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();g.position.x=w>900?3.4:0;g.scale.setScalar(w>900?1:.8);cv.style.opacity=w>900?1:.35;};
+  rs();addEventListener('resize',rs);
+  new IntersectionObserver(e=>on=e[0].isIntersecting).observe(cv);
+  (function a(t){if(!cv.isConnected){removeEventListener('pointermove',pm);removeEventListener('resize',rs);r.dispose();return;}
+    requestAnimationFrame(a);if(!on)return;t*=.001;
+    ring.rotation.z=t*.5;const an=Math.PI*1.75+t*.5;
+    cone.position.set(2.6*Math.cos(an),2.6*Math.sin(an),0);cone.rotation.z=an;
+    g.rotation.y+=((mx*.8)-g.rotation.y)*.05;g.rotation.x+=((my*.5)-g.rotation.x)*.05;
+    pts.rotation.y=t*.03;r.render(sc,cam);})(0);}catch(e){}}
+
 function chatHTML(){return `<button class="chat-fab" data-action="chat-toggle" aria-label="Ask AI chat">💬</button>
   ${chatOpen?`<div class="chat-box"><div style="background:var(--teal);color:#fff;padding:14px 16px" class="rowflex"><strong>Ask AI — BrightSmile assistant</strong><span class="spacer"></span><button class="btn small ghost" data-action="chat-toggle">✕</button></div>
   <div class="chat-msgs" id="chat-msgs">${chatMsgs.map(m=>`<div class="msg ${m.from}">${esc(m.text)}</div>`).join('')}</div>
@@ -119,7 +206,7 @@ function bookingHTML(){const svc=S.services.find(s=>s.id===bk.serviceId);const d
     <div class="rowflex" style="justify-content:center;margin-top:14px"><button class="btn" data-action="bk-again">Book another</button>
     <button class="btn ghost" data-action="go-landing">Back to home</button></div></div>`;}
   return `<header class="nav"><div class="wrap nav-in">${logoImg(40)}<span class="pill amber">Demo clinic</span><span class="spacer"></span>
-  <button class="btn ghost small" data-action="go-landing">← Home</button><button class="btn small" data-action="go-auth">Clinic log in</button></div></header>
+  <button class="btn ghost small" data-action="go-landing">← Home</button><button class="btn ghost small" data-action="lp-theme" aria-label="Toggle dark mode">◐</button><button class="btn small" data-action="go-auth">Clinic log in</button></div></header>
   <section class="section" style="padding-top:36px"><div class="wrap" style="max-width:920px">
   <p class="eyebrow">Online booking</p><h2>${esc(S.clinic.name)}</h2>
   <p class="muted">${esc(S.clinic.city)} · ${esc(S.clinic.phone)} · ★ 4.9 · Fictional demo clinic, simulated payments</p>
@@ -194,7 +281,7 @@ function appHTML(){const unread=S.notifications.filter(n=>!n.read).length;
   <main class="main"><div class="topbar"><h2>${NAV.find(n=>n[0]===page)[2]}</h2><span class="pill amber">Demo · simulated payments/messages</span>
   <span class="spacer"></span><button class="btn ghost small" data-action="notifications">🔔 Notifications${unread?' ('+unread+')':''}</button>
   <button class="btn small" data-action="book-patient">+ Book patient</button>
-  <button class="btn ghost small" data-action="go-landing">View site</button></div>
+  <button class="btn ghost small" data-action="lp-theme" aria-label="Toggle dark mode">◐</button><button class="btn ghost small" data-action="go-landing">View site</button></div>
   ${pageHTML()}</main></div>
   <nav class="bottom-tabs">${NAV.slice(0,5).map(n=>`<button class="${page===n[0]?'on':''}" data-action="page" data-page="${n[0]}"><span class="ic">${n[1]}</span>${n[2].split(' ')[0]}</button>`).join('')}
   <button data-action="more-menu"><span class="ic">•••</span>More</button></nav>`;}
@@ -326,9 +413,10 @@ function pageHTML(){const k=kpis();
   return '';}
 
 /* ---------- ACTIONS ---------- */
-function render(){const app=$('#app');
+function render(keepScroll){const app=$('#app');const sy=window.scrollY;
   app.innerHTML=view==='landing'?landingHTML():view==='booking'?bookingHTML():view==='auth'?authHTML():appHTML();
-  window.scrollTo(0,0);
+  window.scrollTo(0,keepScroll?sy:0);
+  if(view==='landing')initLanding();
   const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)e.target.classList.add('in');}),{threshold:.12});
   $$('.reveal').forEach(el=>io.observe(el));
   const cm=$('#chat-msgs');if(cm)cm.scrollTop=cm.scrollHeight;
@@ -346,13 +434,26 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-action]')
     'logout':()=>{session=null;localStorage.removeItem('recallora-session');view='landing';render();toast('Logged out');},
     'page':()=>{page=el.dataset.page;render();},
     'hero-slot':()=>{view='booking';bk={step:1,serviceId:'s1',doctorId:'d1',date:isoDay(1),time:el.textContent.trim(),code:null};bk.step=2;render();},
+    'lp-top':()=>{e.preventDefault();window.scrollTo({top:0,behavior:'smooth'});},
+    'lp-scroll':()=>{const t=document.getElementById(el.dataset.to);if(t)t.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'center'});},
+    'lp-theme':()=>{const cur=document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');const nx=cur==='dark'?'light':'dark';document.documentElement.dataset.theme=nx;try{localStorage.setItem('recallora-theme',nx);}catch(err){}toast(nx==='dark'?'Dark mode on':'Light mode on');},
+    'lp-service':()=>{lbk.serviceId=el.dataset.id;render(true);},
+    'lp-doctor':()=>{lbk.doctorId=el.dataset.id;lbk.time=null;render(true);},
+    'lp-time':()=>{lbk.time=el.dataset.t;render(true);},
+    'lp-next':()=>{lbk.step++;render(true);},
+    'lp-back':()=>{lbk.step--;render(true);},
+    'lp-again':()=>{lbk={step:0,serviceId:'s1',doctorId:'d1',date:isoDay(1),time:null,code:null};render(true);},
+    'lp-goto':()=>{const u=S.users.find(x=>x.role==='Owner');startSession(u);page=el.dataset.page;render();},
+    'lp-appt':()=>{const a=S.appointments.find(x=>x.id===el.dataset.id);if(a)toast(a.patientName+' · '+a.serviceName+' · '+fmt12(a.time)+' · '+a.status);},
+    'lp-offer':()=>{const w=S.waitlist.find(x=>x.status==='Waiting');if(!w){toast('Waitlist is empty right now');return;}w.status='Offered freed slot';S.messageLog.unshift({id:uid('m'),to:w.name,channel:'WhatsApp',kind:'Waitlist offer',text:'Open slot offered to '+w.name+' (simulated)',date:today(),status:'Delivered (simulated)'});S.activity.unshift({text:'Waitlist offer sent to '+w.name,when:'Just now'});save();render(true);toast('Slot offered to '+w.name+' on WhatsApp (simulated)');},
+    'lp-recall':()=>{const due=S.patients.filter(p=>p.recallDue<=today());due.forEach(p=>S.messageLog.unshift({id:uid('m'),to:p.name,channel:'WhatsApp',kind:'Recall',text:'Recall message sent (simulated)',date:today(),status:'Delivered (simulated)'}));S.campaigns.unshift({id:uid('c'),name:'Recall from landing preview',audience:due.length,sent:today(),responses:0,status:'Sent (simulated)'});save();toast('Recall sent to '+due.length+' patients (simulated)');},
     'bk-service':()=>{bk.serviceId=el.dataset.id;render();},
     'bk-doctor':()=>{bk.doctorId=el.dataset.id;bk.time=null;render();},
     'bk-time':()=>{bk.time=el.dataset.t;render();},
     'bk-next':()=>{bk.step++;render();},
     'bk-back':()=>{bk.step--;render();},
     'bk-again':()=>{bk={step:1,serviceId:null,doctorId:null,date:isoDay(1),time:null,code:null};render();},
-    'chat-toggle':()=>{chatOpen=!chatOpen;render();},
+    'chat-toggle':()=>{chatOpen=!chatOpen;render(view==='landing');},
     'waitlist-join':()=>modal(`<h3>Join the waitlist</h3><p class="muted">If a slot frees up, we offer it to the waitlist first (simulated WhatsApp in demo).</p>
       <form data-form="waitlist"><div class="field"><label>Name</label><input name="name" required></div>
       <div class="field"><label>Phone</label><input name="phone" required></div>
@@ -453,17 +554,9 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;const
   if(kind==='chat'){const q=v('q');chatMsgs.push({from:'me',text:q});
     const hit=KNOWLEDGE.find(x=>x.k.some(k=>q.toLowerCase().includes(k)));
     chatMsgs.push({from:'ai',text:hit?hit.a:'I can help with prices, insurance, hours, location, deposits and rescheduling. For anything else, call '+S.clinic.phone+' or book above and the team will confirm.'});
-    render();}
-  if(kind==='book-confirm'){const svc=S.services.find(s=>s.id===bk.serviceId);const doc=S.doctors.find(d=>d.id===bk.doctorId);
-    let pat=S.patients.find(p=>p.phone===v('phone'));
-    if(!pat){pat={id:uid('p'),name:v('name'),phone:v('phone'),email:v('email'),tags:[],notes:'',ltv:0,noShows:0,recallDue:isoDay(180),lastVisit:today()};S.patients.unshift(pat);}
-    const code='RC-'+Math.random().toString(36).slice(2,6).toUpperCase();
-    S.appointments.unshift({id:uid('a'),code,patientId:pat.id,patientName:pat.name,phone:pat.phone,serviceId:svc.id,serviceName:svc.name,doctorId:doc.id,doctorName:doc.name,date:bk.date,time:bk.time,status:'confirmed',price:svc.price,deposit:svc.deposit,source:'Online'});
-    S.payments.unshift({id:uid('pay'),code,patientName:pat.name,amount:svc.deposit,type:'Deposit',method:'Card (simulated)',date:today(),status:'Paid'});
-    S.messageLog.unshift({id:uid('m'),to:pat.name,channel:'WhatsApp',kind:'Confirmation',text:'Booking '+code+' confirmed (simulated)',date:today(),status:'Delivered (simulated)'});
-    S.notifications.unshift({id:uid('n'),text:'New online booking '+code+' — '+svc.name+' '+fmtDate(bk.date)+' '+bk.time,date:today(),read:false});
-    S.activity.unshift({text:'Online booking confirmed — '+svc.name,when:'Just now'});
-    bk.code=code;bk.step=4;save();render();toast('Appointment confirmed · '+code);}
+    render(view==='landing');}
+  if(kind==='lp-book'){lbk.code=createBooking({serviceId:lbk.serviceId,doctorId:lbk.doctorId,date:lbk.date,time:lbk.time,name:v('name'),phone:v('phone')});lbk.step=3;render(true);toast('Appointment confirmed · '+lbk.code);}
+  if(kind==='book-confirm'){bk.code=createBooking({serviceId:bk.serviceId,doctorId:bk.doctorId,date:bk.date,time:bk.time,name:v('name'),phone:v('phone'),email:v('email')});bk.step=4;render();toast('Appointment confirmed · '+bk.code);}
   if(kind==='manage'){const a=S.appointments.find(x=>x.code.toUpperCase()===v('code').toUpperCase()&&x.phone===v('phone'));
     $('#manage-result').innerHTML=manageResultHTML(a);}
   if(kind==='waitlist'){S.waitlist.push({id:uid('w'),name:v('name'),phone:v('phone'),service:v('service'),note:'Joined online',status:'Waiting'});
